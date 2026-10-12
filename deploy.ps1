@@ -6,11 +6,18 @@ param(
     [string]$Tag = "latest",
     [string]$Registry = "valiente",
     [switch]$Push = $false,
-    [switch]$NoCachedBuild = $false
+    [switch]$NoCachedBuild = $false,
+    [ValidateSet("intel", "nvidia")]
+    [string]$Gpu = "intel"
 )
 
-$ProjectName = "visiongate-onnx-intel"
-$DockerFile = "docker/Dockerfile.onnx.intel"
+if ($Gpu -eq "nvidia") {
+    $ProjectName = "gate-classifier-onnx-cuda"
+    $DockerFile = "docker/Dockerfile.onnx.cuda"
+} else {
+    $ProjectName = "visiongate-onnx-intel"
+    $DockerFile = "docker/Dockerfile.onnx.intel"
+}
 $ImageTag = "${Registry}/${ProjectName}:${Tag}"
 
 Write-Host "🐳 Gate Classifier Docker Deployment" -ForegroundColor Green
@@ -86,7 +93,9 @@ switch ($Action.ToLower()) {
         )
         
         # Add GPU support if available
-        if (Get-Command "intel_gpu_top" -ErrorAction SilentlyContinue) {
+        if ($Gpu -eq "nvidia") {
+            $runArgs += "--gpus", "all"
+        } elseif (Get-Command "intel_gpu_top" -ErrorAction SilentlyContinue) {
             $runArgs += "--device=/dev/dri"
         }
         
@@ -122,16 +131,16 @@ switch ($Action.ToLower()) {
         Write-Host "🔄 Building, running, and optionally pushing..." -ForegroundColor Yellow
         
         # Build
-        & $PSCommandPath -Action "build" -Tag $Tag -Registry $Registry -NoCachedBuild:$NoCachedBuild
+        & $PSCommandPath -Action "build" -Tag $Tag -Registry $Registry -Gpu $Gpu -NoCachedBuild:$NoCachedBuild
         if ($LASTEXITCODE -ne 0) { exit 1 }
         
         # Run
-        & $PSCommandPath -Action "run" -Tag $Tag -Registry $Registry
+        & $PSCommandPath -Action "run" -Tag $Tag -Registry $Registry -Gpu $Gpu
         if ($LASTEXITCODE -ne 0) { exit 1 }
         
         # Push if requested
         if ($Push) {
-            & $PSCommandPath -Action "push" -Tag $Tag -Registry $Registry
+            & $PSCommandPath -Action "push" -Tag $Tag -Registry $Registry -Gpu $Gpu
         }
         
         Write-Host "🎉 Deployment complete!" -ForegroundColor Green
@@ -168,7 +177,7 @@ switch ($Action.ToLower()) {
 
 if ($Push -and $Action -eq "build") {
     Write-Host "📤 Pushing to registry..." -ForegroundColor Yellow
-    & $PSCommandPath -Action "push" -Tag $Tag -Registry $Registry
+    & $PSCommandPath -Action "push" -Tag $Tag -Registry $Registry -Gpu $Gpu
 }
 
 Write-Host "✨ Done!" -ForegroundColor Green
